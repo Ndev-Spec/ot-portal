@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>OT Im&amp;Ex</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <!-- Prototype Switcher Bar (แสดงเฉพาะโหมด prototype) -->
+  <div id="protoBar" class="proto-bar">
+    <div class="proto-bar-inner">
+      <div class="proto-row-top">
+        <span class="proto-pill">PROTOTYPE</span>
+        <label class="sr-only" for="protoRoleSelect">สลับสิทธิ์ทดลอง</label>
+        <select id="protoRoleSelect" class="proto-select" aria-label="สลับสิทธิ์ทดลอง">
+          <option value="employee">สิทธิ์: พนักงาน (Employee)</option>
+          <option value="supervisor">สิทธิ์: Assistant Manager</option>
+          <option value="manager">สิทธิ์: Manager</option>
+          <option value="coordinator">สิทธิ์: ผู้ประสานงาน (Coordinator)</option>
+        </select>
+      </div>
+      <div class="proto-actions">
+        <button type="button" id="btnToggleLogin" class="proto-btn">หน้าล็อกอิน</button>
+        <button type="button" id="btnSimLine" class="proto-btn">โหมด LINE</button>
+        <button type="button" id="btnResetMock" class="proto-btn">รีเซ็ตข้อมูล</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- App Header -->
+  <header class="app-header">
+    <div class="app-header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">OT</div>
+        <div class="brand-text">
+          <h1 id="brandTitle" class="brand-title">OT Im&amp;Ex</h1>
+          <p id="brandSubtitle" class="brand-sub">ระบบขออนุมัติ OT</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div id="headerUserChip" class="user-chip hidden">
+          <span id="headerUserName" class="user-chip-name"></span>
+          <span id="headerUserRole" class="role-badge"></span>
+        </div>
+        <button type="button" id="btnSignOut" class="icon-btn hidden" aria-label="ออกจากระบบ" title="ออกจากระบบ">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+        </button>
+        <button type="button" id="btnThemeToggle" class="icon-btn" aria-label="สลับโหมดสว่างและโหมดมืด" title="สลับโหมดมืด/สว่าง">
+          <svg id="iconSun" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="iconMoon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <!-- Mobile Identity Bar (แสดงบนมือถือ < 768px เมื่อล็อกอินแล้ว) -->
+    <div id="mobileUserBar" class="mobile-user-bar hidden">
+      <div class="mobile-user-bar-inner">
+        <span class="mobile-user-who">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          <span id="mobileUserName" class="mobile-user-name"></span>
+        </span>
+        <span id="mobileUserRole" class="role-badge"></span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Desktop Top Nav (ซ่อนเมื่ออยู่หน้าล็อกอิน) -->
+  <nav id="desktopNav" class="desktop-nav hidden" aria-label="เมนูหลัก">
+    <div class="desktop-nav-inner">
+      <button type="button" class="desktop-nav-btn" data-nav="submit">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v8M8 12h8"></path></svg>
+        ส่งคำขอ OT
+      </button>
+      <button type="button" class="desktop-nav-btn" data-nav="list">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+        <span id="desktopListLabel">รายการ &amp; อนุมัติ</span>
+        <span id="desktopPendingBadge" class="tab-count hidden">0</span>
+      </button>
+      <button type="button" class="desktop-nav-btn" data-nav="summary">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"></path></svg>
+        สรุปรายเดือน
+      </button>
+      <button type="button" class="desktop-nav-btn" data-nav="leave">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
+        แจ้งลางาน / WFH
+        <span class="soon-pill">เร็ว ๆ นี้</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- VIEW 0: LOGIN SCREEN -->
+  <section id="viewLogin" class="login-shell hidden" aria-label="เข้าสู่ระบบ">
+    <div class="login-card">
+      <div class="login-hero">
+        <div class="brand-mark" aria-hidden="true">OT</div>
+        <div>
+          <h2 class="login-title">เข้าสู่ระบบ OT Im&amp;Ex</h2>
+          <p class="login-desc">ลงชื่อเข้าใช้ด้วยบัญชี Google ที่ลงทะเบียนไว้ในรายชื่อทีม</p>
+        </div>
+      </div>
+
+      <!-- แถบเตือน LINE In-App Browser (แสดงเมื่อเปิดใน LINE และซ่อนปุ่ม Google) -->
+      <div id="lineBanner" class="line-banner hidden" role="alert">
+        <h3 class="line-banner-title">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+          กรุณาเปิดใน Chrome หรือ Safari
+        </h3>
+        <p class="line-banner-text">
+          Google บล็อกการเข้าสู่ระบบภายในแอป LINE กดปุ่มด้านล่างเพื่อเปิดหน้านี้ในเบราว์เซอร์ภายนอก (Chrome / Safari) แล้วล็อกอินตามปกติ
+        </p>
+        <a id="lineExternalLink" href="?openExternalBrowser=1" class="btn btn-accent btn-block">
+          เปิดใน Chrome / Safari
+        </a>
+        <button type="button" id="btnCopyUrl" class="btn btn-secondary btn-block" style="margin-top: 8px;">
+          คัดลอกลิงก์หน้านี้
+        </button>
+      </div>
+
+      <!-- ปุ่ม Google Sign-in (ซ่อนเมื่อเปิดใน LINE) -->
+      <div id="googleLoginBlock">
+        <div id="loginError" class="form-error hidden" role="alert" style="margin-bottom: 12px;"></div>
+        <!-- ปุ่ม Google Sign-In จริง (โหมด live) วาดโดย Google Identity Services -->
+        <div id="gisButtonHost" class="gis-host hidden"></div>
+        <button type="button" id="btnGoogleSignIn" class="google-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+            <path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"/>
+            <path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"/>
+            <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+          </svg>
+          Sign in with Google
+        </button>
+        <p class="login-note">
+          ระบบตรวจสอบชื่อและสิทธิ์อัตโนมัติจากอีเมลของคุณในรายชื่อทีม (ไม่ต้องเลือกชื่อเอง)
+        </p>
+      </div>
+
+      <!-- ทางลัดเข้าทดลองในโหมด Prototype -->
+      <div id="protoLoginBox" class="proto-login-box">
+        <p class="proto-login-title">โหมดทดลอง (Prototype) — เลือกสิทธิ์เพื่อเข้าดูหน้าจอ:</p>
+        <div class="proto-role-grid">
+          <button type="button" class="btn btn-secondary btn-sm" data-quick-role="employee">พนักงาน</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-quick-role="supervisor">Assistant Manager</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-quick-role="manager">Manager</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-quick-role="coordinator">ผู้ประสานงาน</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN APP CONTENT -->
+  <main id="appMain" class="app-main hidden">
+    <!-- VIEW 1: SUBMIT OT -->
+    <section id="viewSubmit" class="hidden" aria-label="ส่งคำขอ OT">
+      <div id="submitFormPanel" class="panel">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">ส่งคำขอทำ OT</h2>
+            <p class="section-sub">กรอกวัน เวลา และเหตุผล ระบบคำนวณชั่วโมงและอัตราแรงให้อัตโนมัติ</p>
+          </div>
+        </div>
+
+        <div class="identity-strip">
+          <div>
+            <div class="identity-label">ผู้ขอทำ OT (ยืนยันจากบัญชี Google)</div>
+            <div id="submitUserName" class="identity-name"></div>
+          </div>
+          <span id="submitUserRole" class="role-badge"></span>
+        </div>
+
+        <form id="otForm" class="form-grid" novalidate>
+          <div class="field">
+            <label class="field-label" for="inputDate">
+              <span>วันที่ทำ OT</span>
+              <span id="dateThaiBadge" class="date-thai-pill"></span>
+            </label>
+            <div class="date-input-row">
+              <input type="date" id="inputDate" class="input num" required>
+              <div class="date-shortcuts" role="group" aria-label="เลือกวันด่วน">
+                <button type="button" id="btnDateToday" class="chip-btn" data-date-offset="0">วันนี้</button>
+                <button type="button" id="btnDateYesterday" class="chip-btn" data-date-offset="-1">เมื่อวาน</button>
+              </div>
+            </div>
+            <div class="field-hint">ย้อนหลังได้ไม่เกิน 60 วัน / ล่วงหน้าไม่เกิน 31 วัน</div>
+            <div id="rateBanner" class="rate-banner is-normal" role="status"></div>
+          </div>
+
+          <div class="field">
+            <div class="field-label">
+              <span>ช่วงเวลาที่ทำ OT (ระบบ 24 ชม.)</span>
+              <span class="field-hint">วันเดียวกัน · ไม่มี AM/PM</span>
+            </div>
+            <div class="time-row">
+              <div>
+                <span class="field-hint" id="lblStartTime">เวลาเริ่ม (น.)</span>
+                <div class="time24-group" role="group" aria-labelledby="lblStartTime">
+                  <select id="inputStartHour" class="time24-select num" aria-label="ชั่วโมงเริ่ม"></select>
+                  <span class="time24-colon" aria-hidden="true">:</span>
+                  <select id="inputStartMin" class="time24-select num" aria-label="นาทีเริ่ม"></select>
+                </div>
+              </div>
+              <div>
+                <span class="field-hint" id="lblEndTime">เวลาสิ้นสุด (น.)</span>
+                <div class="time24-group" role="group" aria-labelledby="lblEndTime">
+                  <select id="inputEndHour" class="time24-select num" aria-label="ชั่วโมงสิ้นสุด"></select>
+                  <span class="time24-colon" aria-hidden="true">:</span>
+                  <select id="inputEndMin" class="time24-select num" aria-label="นาทีสิ้นสุด"></select>
+                </div>
+              </div>
+            </div>
+            <div class="quick-times" aria-label="ช่วงเวลายอดนิยม">
+              <button type="button" class="chip-btn num" data-time-preset="17:00,19:00">17:00–19:00</button>
+              <button type="button" class="chip-btn num" data-time-preset="17:00,19:30">17:00–19:30</button>
+              <button type="button" class="chip-btn num" data-time-preset="17:00,20:00">17:00–20:00</button>
+              <button type="button" class="chip-btn num hidden" data-time-preset="08:00,17:00" data-holiday-only="1">08:00–17:00 (วันอาทิตย์)</button>
+            </div>
+            <div id="hoursPreview" class="hours-preview is-valid" aria-live="polite">
+              <span id="hoursPreviewLabel">จำนวนชั่วโมง OT</span>
+              <strong id="hoursPreviewValue" class="hours-value num">2 ชม. 30 นาที</strong>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-label">
+              <span>เหตุผลในการขออนุมัติทำ OT</span>
+              <span id="reasonCount" class="field-hint num">0 / 500</span>
+            </div>
+            <div id="reasonPresets" class="reason-grid" aria-label="เหตุผลยอดนิยม"></div>
+            <textarea id="inputReason" class="textarea" maxlength="500" placeholder="เลือกจากปุ่มด้านบน หรือพิมพ์รายละเอียดเพิ่มเติม (เช่น เที่ยววิ่งลูกค้า/คืนตู้)"></textarea>
+          </div>
+
+          <div id="submitError" class="form-error hidden" role="alert"></div>
+
+          <button type="submit" id="btnSubmitOt" class="btn btn-primary btn-block">
+            ส่งคำขอทำ OT
+          </button>
+        </form>
+      </div>
+
+      <!-- หน้ายืนยันส่งสำเร็จ -->
+      <div id="submitSuccessPanel" class="panel hidden">
+        <div class="success-box">
+          <div class="success-icon" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </div>
+          <h2 class="section-title">ส่งคำขอ OT เรียบร้อยแล้ว</h2>
+          <p class="section-sub">คำขอของคุณถูกส่งเข้าสู่คิวรอ Assistant Manager อนุมัติ</p>
+          <div id="successSummary" class="success-summary"></div>
+          <div class="success-actions">
+            <button type="button" id="btnSubmitAnother" class="btn btn-secondary">ส่งคำขอเพิ่ม</button>
+            <button type="button" id="btnGoToList" class="btn btn-primary">ดูรายการคำขอ</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: REQUEST LIST & APPROVALS -->
+    <section id="viewList" class="hidden" aria-label="รายการและอนุมัติ">
+      <div class="section-head">
+        <div>
+          <h2 id="listHeading" class="section-title">รายการ &amp; อนุมัติ</h2>
+          <p id="listSubheading" class="section-sub"></p>
+        </div>
+        <span id="listScopeBadge" class="scope-note"></span>
+      </div>
+
+      <div id="statusTabs" class="tabs-grid" role="tablist" aria-label="สถานะคำขอ"></div>
+
+      <!-- ปุ่มพับ/เปิดตัวกรองบนมือถือ (< 640px) -->
+      <div class="filter-toggle-row">
+        <button type="button" id="btnToggleFilters" class="filter-toggle-btn" aria-expanded="false" aria-controls="filtersPanel">
+          <span class="filter-toggle-left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+            <span>ค้นหา / กรองรายการ</span>
+            <span id="filterActiveDot" class="filter-active-badge hidden">0</span>
+          </span>
+          <svg id="filterChevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+        <button type="button" id="btnClearFilters" class="btn btn-secondary btn-sm hidden">ล้างตัวกรอง</button>
+      </div>
+
+      <div id="filtersPanel" class="filters-bar is-collapsed-mobile">
+        <input type="search" id="filterSearch" class="input" placeholder="ค้นหาชื่อ เหตุผล หรือรหัสคำขอ..." aria-label="ค้นหารายการ">
+        <div id="filterSelectRow" class="filters-row">
+          <select id="filterMonth" class="select" aria-label="กรองตามเดือน">
+            <option value="">ทุกเดือน</option>
+          </select>
+          <select id="filterName" class="select" aria-label="กรองตามชื่อพนักงาน">
+            <option value="">ทุกคน</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="cardsList" class="cards-list"></div>
+    </section>
+
+    <!-- VIEW 3: MONTHLY SUMMARY -->
+    <section id="viewSummary" class="hidden" aria-label="สรุปรายเดือน">
+      <div class="summary-toolbar">
+        <div>
+          <h2 class="section-title">สรุปรายเดือน</h2>
+          <p id="summaryScopeText" class="section-sub"></p>
+        </div>
+        <div class="summary-controls">
+          <select id="summaryMonthSelect" class="select" aria-label="เลือกเดือนสรุป"></select>
+          <button type="button" id="btnExportCsv" class="btn btn-secondary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      <div id="kpiGrid" class="kpi-grid"></div>
+
+      <div class="section-head" style="margin-top: 6px;">
+        <h3 class="section-title" style="font-size: 16px;">สรุปรายบุคคล</h3>
+        <span class="field-hint">ไม่รวมรายการที่ไม่อนุมัติ</span>
+      </div>
+
+      <div id="peopleCards" class="people-cards"></div>
+      <div id="peopleTableWrap" class="people-table-wrap">
+        <table class="people-table">
+          <thead>
+            <tr>
+              <th>ชื่อ นามสกุล</th>
+              <th class="is-num">จำนวนครั้ง</th>
+              <th class="is-num">ชั่วโมงรวม</th>
+              <th class="is-num">1.5 แรง</th>
+              <th class="is-num">1 แรง</th>
+              <th class="is-num">คีย์ระบบแล้ว</th>
+            </tr>
+          </thead>
+          <tbody id="peopleTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- VIEW 4: PHASE 2 PLACEHOLDER (LEAVE / WFH) -->
+    <section id="viewLeave" class="hidden" aria-label="แจ้งลางานและ WFH">
+      <div class="panel coming-soon-card">
+        <span class="coming-soon-badge">เฟส 2 · เร็ว ๆ นี้</span>
+        <h2 class="section-title">แจ้งลางาน / Work From Home</h2>
+        <p class="section-sub" style="max-width: 440px; margin: 8px auto 18px;">
+          เมนูนี้วางโครงสร้างไว้รองรับการแจ้งลาป่วย ลากิจ ลาพักร้อน และ WFH เพื่อเชื่อมต่อกับระบบเดิมในเฟสถัดไป
+        </p>
+        <button type="button" class="btn btn-primary" data-nav="submit">กลับไปหน้า OT</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav id="bottomNav" class="bottom-nav hidden" aria-label="เมนูด้านล่าง">
+    <button type="button" class="bottom-nav-btn" data-nav="submit">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v8M8 12h8"></path></svg>
+      <span>ส่งคำขอ</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-nav="list">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+      <span id="mobileListLabel">รายการ</span>
+      <span id="mobilePendingBadge" class="nav-count-dot hidden">0</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-nav="summary">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"></path></svg>
+      <span>สรุปเดือน</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-nav="leave">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
+      <span>ลางาน</span>
+      <span class="nav-soon-tag">เร็ว ๆ นี้</span>
+    </button>
+  </nav>
+
+  <!-- Modal: Confirm Approve / Confirm Key -->
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal-sheet">
+      <h3 id="confirmModalTitle" class="modal-title">ยืนยันการดำเนินการ</h3>
+      <p id="confirmModalSub" class="modal-sub"></p>
+      <div id="confirmModalSummary" class="confirm-summary"></div>
+      <div class="modal-actions">
+        <button type="button" id="btnCancelConfirm" class="btn btn-secondary">ยกเลิก</button>
+        <button type="button" id="btnOkConfirm" class="btn btn-primary">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Reject Reason -->
+  <div id="rejectModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rejectModalTitle">
+    <div class="modal-sheet">
+      <h3 id="rejectModalTitle" class="modal-title">ไม่อนุมัติคำขอ OT</h3>
+      <p id="rejectModalSub" class="modal-sub"></p>
+      <div class="field">
+        <label class="field-label" for="rejectNoteInput">
+          <span>เหตุผลที่ไม่อนุมัติ (บังคับ)</span>
+          <span id="rejectNoteCount" class="field-hint num">0 / 300</span>
+        </label>
+        <textarea id="rejectNoteInput" class="textarea" maxlength="300" placeholder="ระบุเหตุผลให้พนักงานทราบ เช่น เวลาซ้ำกับรายการเดิม หรือข้อมูลยังไม่ครบ"></textarea>
+      </div>
+      <div id="rejectModalError" class="form-error hidden" style="margin-top: 10px;" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" id="btnCancelReject" class="btn btn-secondary">ยกเลิก</button>
+        <button type="button" id="btnConfirmReject" class="btn btn-danger" disabled>ยืนยันไม่อนุมัติ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="config.js"></script>
+  <script src="mock.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
