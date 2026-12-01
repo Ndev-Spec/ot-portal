@@ -1086,12 +1086,12 @@
     });
   }
 
-  function runCardAction(actionName, id, expectedStatus) {
+  function runCardAction(actionName, id, expectedStatus, rev) {
     if (appState.busyIds[id]) return;
     appState.busyIds[id] = true;
     refreshList({ silent: true });
 
-    api(actionName, { id: id, expectedStatus: expectedStatus }).then(function (res) {
+    api(actionName, { id: id, rev: rev, expectedStatus: expectedStatus }).then(function (res) {
       delete appState.busyIds[id];
       if (!res.ok) {
         showToast((res.error && res.error.message) || 'ดำเนินการไม่สำเร็จ', true);
@@ -1123,7 +1123,8 @@
      ======================================================================== */
   function openConfirmModal(actionName, id, expectedStatus) {
     var item = appState.lastItemsMap[id];
-    appState.pendingConfirm = { actionName: actionName, id: id, expectedStatus: expectedStatus };
+    // rev จับตอนเปิดหน้าต่าง = รายการที่ผู้กดเห็นจริง (API v7 ใช้กันบันทึกผิดแถว)
+    appState.pendingConfirm = { actionName: actionName, id: id, rev: item && item.rev, expectedStatus: expectedStatus };
 
     if (actionName === 'confirmKey') {
       dom.confirmModalTitle.textContent = 'ยืนยันคีย์ OT เข้าระบบ?';
@@ -1160,11 +1161,12 @@
     if (!appState.pendingConfirm) return;
     var info = appState.pendingConfirm;
     closeConfirmModal();
-    runCardAction(info.actionName, info.id, info.expectedStatus);
+    runCardAction(info.actionName, info.id, info.expectedStatus, info.rev);
   }
 
   function openRejectModal(id, expectedStatus, employeeName) {
-    appState.pendingReject = { id: id, expectedStatus: expectedStatus };
+    var item = appState.lastItemsMap[id];
+    appState.pendingReject = { id: id, rev: item && item.rev, expectedStatus: expectedStatus };
     dom.rejectModalSub.textContent = 'รายการ ' + id + ' · ' + employeeName;
     dom.rejectNoteInput.value = '';
     dom.rejectNoteCount.textContent = '0 / 300';
@@ -1194,10 +1196,17 @@
 
     api('reject', {
       id: info.id,
+      rev: info.rev,
       expectedStatus: info.expectedStatus,
       note: note
     }).then(function (res) {
       dom.btnConfirmReject.textContent = 'ยืนยันไม่อนุมัติ';
+      if (!res.ok && res.error && res.error.code === 'CONFLICT') {
+        closeRejectModal();               // ข้อมูลเปลี่ยนไปแล้ว ต้องดูรายการใหม่ก่อนกดอีกครั้ง
+        showToast(res.error.message, true);
+        refreshList({ silent: true });
+        return;
+      }
       if (!res.ok) {
         dom.btnConfirmReject.disabled = false;
         dom.rejectModalError.textContent = (res.error && res.error.message) || 'บันทึกไม่สำเร็จ';
