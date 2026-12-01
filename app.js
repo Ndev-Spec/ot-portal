@@ -100,6 +100,9 @@
     lastItemsMap: {},
     listReqSeq: 0,
     summaryReqSeq: 0,
+    sessionSeq: 0,
+    loginState: '',
+    unsureSubmit: null,
     lastCounts: null
   };
 
@@ -108,32 +111,64 @@
   /* ========================================================================
      1. Single API Layer — api(action, params)
      ======================================================================== */
+  var API_TIMEOUT_MS = 30000;
+  var WRITE_ACTIONS = { submitRequest: true, approve: true, reject: true, confirmKey: true };
+
   function api(action, params) {
     if (CONFIG.MODE !== 'live' || !CONFIG.API_URL) {
       return global.OT_MOCK.call(action, params);
     }
 
-    return fetch(CONFIG.API_URL, {
+    var sentToken = appState.idToken;
+    var isWrite = !!WRITE_ACTIONS[action];
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timedOut = false;
+    var timer = null;
+    // Apps Script ค้างเป็นช่วง ๆ ได้ (พบ 2026-12-01) → เลิกรอเมื่อครบเวลา (ฝั่งเซิร์ฟเวอร์อาจยังทำงานต่อ)
+    var timeout = new Promise(function (resolve, reject) {
+      timer = setTimeout(function () {
+        timedOut = true;
+        if (ctrl) ctrl.abort();
+        reject(new Error('timeout'));
+      }, API_TIMEOUT_MS);
+    });
+    var request = fetch(CONFIG.API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: action,
-        idToken: appState.idToken,
+        idToken: sentToken,
         params: params || {}
-      })
-    })
-      .then(function (res) {
-        return res.json();
-      })
+      }),
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (res) {
+      return res.json();
+    });
+
+    return Promise.race([request, timeout])
       .catch(function () {
+        if (isWrite) {
+          // คำสั่งบันทึก: ไม่มีคำตอบ ≠ ไม่ได้บันทึก ห้ามบอกให้กดซ้ำทันที
+          return {
+            ok: false,
+            error: { code: 'UNSURE', message: 'ยังไม่ได้รับคำตอบ อาจบันทึกไปแล้ว รอสักครู่แล้วเปิดรายการตรวจก่อนกดซ้ำ' }
+          };
+        }
         return {
           ok: false,
-          error: { code: 'SERVER', message: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง' }
+          error: {
+            code: timedOut ? 'TIMEOUT' : 'SERVER',
+            message: timedOut
+              ? 'ระบบตอบช้าเกิน ' + Math.round(API_TIMEOUT_MS / 1000) + ' วินาที กรุณาลองใหม่อีกครั้ง'
+              : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง'
+          }
         };
       })
       .then(function (res) {
+        clearTimeout(timer);
         // โทเคนหมดอายุ/ไม่ถูกต้อง → กลับหน้าล็อกอิน (Google จะออกโทเคนใหม่ให้อัตโนมัติถ้ายังล็อกอินอยู่)
-        if (res && res.ok === false && res.error && res.error.code === 'AUTH') {
+        // คำตอบที่มาช้าของโทเคนเก่าต้องไม่เตะเซสชันใหม่ออก
+        if (res && res.ok === false && res.error && res.error.code === 'AUTH' && sentToken === appState.idToken) {
           expireSession('เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง');
         }
         return res;
@@ -203,12 +238,40 @@
     });
   }
 
+  // สถานะหน้าล็อกอิน: 'wait' = กำลังเข้าสู่ระบบ · 'retry' = มีปุ่มลองใหม่ · '' = ปกติ
+  var loginUi = null;
+  function setLoginState(state) {
+    appState.loginState = state;
+    if (!loginUi) {
+      loginUi = { wait: document.createElement('div'), retry: document.createElement('button') };
+      loginUi.wait.className = 'loading-banner hidden';
+      loginUi.wait.setAttribute('role', 'status');
+      loginUi.wait.textContent = 'กำลังเข้าสู่ระบบ... อาจใช้เวลาถึง ' + Math.round(API_TIMEOUT_MS / 1000) + ' วินาที';
+      loginUi.retry.type = 'button';
+      loginUi.retry.className = 'btn btn-accent btn-block hidden';
+      loginUi.retry.style.marginBottom = '12px';
+      loginUi.retry.textContent = 'ลองใหม่';
+      loginUi.retry.addEventListener('click', startSession);
+      dom.loginError.parentNode.insertBefore(loginUi.retry, dom.loginError.nextSibling);
+      dom.loginError.parentNode.insertBefore(loginUi.wait, dom.loginError.nextSibling);
+    }
+    loginUi.wait.classList.toggle('hidden', state !== 'wait');
+    loginUi.retry.classList.toggle('hidden', state !== 'retry');
+    dom.gisButtonHost.classList.toggle('hidden', state === 'wait' || !isLive());
+  }
+
+  function startSession() {
+    if (!appState.idToken) return;
+    appState.isLoggedIn = true;
+    showLoginError('');
+    setLoginState('wait');
+    loadSession();
+  }
+
   function handleCredential(resp) {
     if (!resp || !resp.credential) return;
     appState.idToken = resp.credential;
-    appState.isLoggedIn = true;
-    showLoginError('');
-    loadSession();
+    startSession();
   }
 
   function expireSession(msg) {
@@ -223,6 +286,8 @@
 
   function signOut() {
     if (gisReady) global.google.accounts.id.disableAutoSelect();
+    appState.sessionSeq++; // คำตอบที่ค้างอยู่ต้องไม่ล็อกอินกลับเข้าไปเอง
+    appState.unsureSubmit = null;
     appState.idToken = '';
     appState.isLoggedIn = false;
     appState.me = null;
@@ -347,7 +412,15 @@
 
   var toastTimer = null;
 
-  function showToast(message, isError) {
+  // แสดงข้อผิดพลาดพร้อมปุ่มลองใหม่แทนเนื้อหา (กันค้างที่โครงโหลด หรือเหลือรายการเก่าให้กดผิด)
+  function renderLoadError(host, message, retry) {
+    host.innerHTML =
+      '<div class="empty-state"><p>' + escapeHtml(message) + '</p>' +
+      '<button type="button" class="btn btn-secondary" style="margin-top:12px">ลองใหม่</button></div>';
+    host.querySelector('button').addEventListener('click', retry);
+  }
+
+  function showToast(message, isError, ms) {
     dom.toastStack.innerHTML = '';
     if (toastTimer) clearTimeout(toastTimer);
     var el = document.createElement('div');
@@ -356,7 +429,7 @@
     dom.toastStack.appendChild(el);
     toastTimer = setTimeout(function () {
       if (el.parentNode) el.parentNode.removeChild(el);
-    }, 2400);
+    }, ms || 2400);
   }
 
   /* ========================================================================
@@ -401,7 +474,7 @@
     dom.protoLoginBox.classList.toggle('hidden', CONFIG.MODE !== 'prototype');
     // live = ปุ่มจริงของ Google · prototype = ปุ่มจำลอง
     dom.btnGoogleSignIn.classList.toggle('hidden', isLive());
-    dom.gisButtonHost.classList.toggle('hidden', !isLive());
+    dom.gisButtonHost.classList.toggle('hidden', !isLive() || appState.loginState === 'wait');
     if (isLive() && !inLine) renderGisButton();
     dom.btnSimLine.classList.toggle('is-active', appState.simulateLine);
   }
@@ -459,7 +532,10 @@
   }
 
   function loadSession() {
+    var seq = ++appState.sessionSeq;
     return api('me').then(function (res) {
+      if (seq !== appState.sessionSeq) return; // มีการล็อกอินรอบใหม่กว่า
+      if (isLive()) setLoginState('');
       if (!res.ok) {
         var code = res.error && res.error.code;
         if (isLive() && code === 'FORBIDDEN') {
@@ -472,7 +548,17 @@
           return;
         }
         if (code === 'AUTH') return; // api() พากลับหน้าล็อกอินแล้ว
-        showToast((res.error && res.error.message) || 'ไม่สามารถโหลดข้อมูลผู้ใช้ได้', true);
+        var msg = (res.error && res.error.message) || 'ไม่สามารถโหลดข้อมูลผู้ใช้ได้';
+        if (isLive()) {
+          // ยังไม่รู้ว่าเป็นใคร → อยู่หน้าล็อกอิน เก็บโทเคนไว้ให้กด "ลองใหม่"
+          appState.isLoggedIn = false;
+          appState.me = null;
+          renderAuthVisibility();
+          showLoginError(msg);
+          setLoginState('retry');
+          return;
+        }
+        showToast(msg, true);
         return;
       }
       appState.me = res.data;
@@ -733,7 +819,10 @@
     dom.btnSubmitOt.disabled = true;
     dom.btnSubmitOt.textContent = 'กำลังส่งคำขอ...';
 
-    var clientRequestId = makeUuid();
+    // ครั้งก่อนไม่ได้คำตอบ + ข้อมูลเดิมทุกช่อง → ใช้รหัสเดิม เซิร์ฟเวอร์จะคืนคำขอเดิมแทนการสร้างซ้ำ
+    var submitSig = JSON.stringify([dateVal, startVal, endVal, reasonVal]);
+    var unsure = appState.unsureSubmit;
+    var clientRequestId = unsure && unsure.sig === submitSig ? unsure.id : makeUuid();
     api('submitRequest', {
       date: dateVal,
       start: startVal,
@@ -744,6 +833,10 @@
       appState.isSubmitting = false;
       dom.btnSubmitOt.disabled = false;
       dom.btnSubmitOt.textContent = 'ส่งคำขอทำ OT';
+
+      var submitCode = !res.ok && res.error && res.error.code;
+      appState.unsureSubmit =
+        submitCode === 'UNSURE' || submitCode === 'SERVER' ? { sig: submitSig, id: clientRequestId } : null;
 
       if (!res.ok) {
         showFormError((res.error && res.error.message) || 'ส่งคำขอไม่สำเร็จ');
@@ -1060,7 +1153,10 @@
     }).then(function (res) {
       if (seq !== appState.listReqSeq) return;
       if (!res.ok) {
-        showToast((res.error && res.error.message) || 'โหลดรายการไม่สำเร็จ', true);
+        if (res.error && res.error.code === 'AUTH') return;
+        renderLoadError(dom.cardsList, (res.error && res.error.message) || 'โหลดรายการไม่สำเร็จ', function () {
+          refreshList();
+        });
         return;
       }
       var data = res.data;
@@ -1094,7 +1190,7 @@
     api(actionName, { id: id, rev: rev, expectedStatus: expectedStatus }).then(function (res) {
       delete appState.busyIds[id];
       if (!res.ok) {
-        showToast((res.error && res.error.message) || 'ดำเนินการไม่สำเร็จ', true);
+        showToast((res.error && res.error.message) || 'ดำเนินการไม่สำเร็จ', true, res.error && res.error.code === 'UNSURE' ? 10000 : 0);
         refreshList({ silent: true });
         return;
       }
@@ -1201,9 +1297,9 @@
       note: note
     }).then(function (res) {
       dom.btnConfirmReject.textContent = 'ยืนยันไม่อนุมัติ';
-      if (!res.ok && res.error && res.error.code === 'CONFLICT') {
-        closeRejectModal();               // ข้อมูลเปลี่ยนไปแล้ว ต้องดูรายการใหม่ก่อนกดอีกครั้ง
-        showToast(res.error.message, true);
+      if (!res.ok && res.error && (res.error.code === 'CONFLICT' || res.error.code === 'UNSURE')) {
+        closeRejectModal();               // ข้อมูลเปลี่ยนไปแล้ว/ไม่รู้ผล ต้องดูรายการใหม่ก่อนกดอีกครั้ง
+        showToast(res.error.message, true, res.error.code === 'UNSURE' ? 10000 : 0);
         refreshList({ silent: true });
         return;
       }
@@ -1236,7 +1332,12 @@
     api('summary', { month: appState.summaryMonth || undefined }).then(function (res) {
       if (seq !== appState.summaryReqSeq) return;
       if (!res.ok) {
-        showToast((res.error && res.error.message) || 'โหลดสรุปไม่สำเร็จ', true);
+        if (res.error && res.error.code === 'AUTH') return;
+        var sumMsg = (res.error && res.error.message) || 'โหลดสรุปไม่สำเร็จ';
+        dom.kpiGrid.innerHTML = '';
+        renderLoadError(dom.peopleCards, sumMsg, refreshSummary);
+        dom.peopleTableBody.innerHTML = '<tr><td colspan="6"></td></tr>';
+        renderLoadError(dom.peopleTableBody.querySelector('td'), sumMsg, refreshSummary);
         return;
       }
       var data = res.data;
