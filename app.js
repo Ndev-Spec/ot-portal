@@ -114,6 +114,79 @@
   var API_TIMEOUT_MS = 30000;
   var WRITE_ACTIONS = { submitRequest: true, approve: true, reject: true, confirmKey: true };
 
+  // Apps Script ค้างเป็นช่วง ๆ ได้ (พบ 2026-12-01): บางคำขอไม่ตอบเลย ขณะที่คำขอถัดไปตอบใน 1–2 วินาที
+  // → ไม่มีคำตอบใน every ให้ส่งอีกครั้งโดยไม่ยกเลิกครั้งเดิม ใช้คำตอบแรกที่ได้
+  // คำสั่งบันทึกส่งซ้ำได้เพราะ API v7 กันซ้ำเอง: submitRequest ด้วย clientRequestId + เวลาทับ,
+  // approve/reject/confirmKey ด้วย rev + expectedStatus ใต้ lock (ครั้งที่ 2 ได้ CONFLICT ไม่เขียน ไม่ส่งอีเมล)
+  var READ_PLAN = { every: 5000, tries: 5, deadline: API_TIMEOUT_MS };
+  var WRITE_PLAN = { every: 8000, tries: 4, deadline: 40000 };
+  var FAIL_DELAY_MS = 500;
+
+  function callHedged(action, params, token, plan) {
+    var body = JSON.stringify({ action: action, idToken: token, params: params || {} });
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var started = 0;
+      var failed = 0;
+      var ctrls = [];
+      var nextTimer = null;
+      var deadlineTimer = setTimeout(function () {
+        giveUp(true);
+      }, plan.deadline);
+
+      function cleanup() {
+        done = true;
+        clearTimeout(nextTimer);
+        clearTimeout(deadlineTimer);
+        ctrls.forEach(function (c) {
+          c.abort();
+        });
+      }
+      function giveUp(timedOut) {
+        if (done) return;
+        cleanup();
+        var err = new Error('no answer');
+        err.timedOut = timedOut;
+        reject(err);
+      }
+      function schedule(ms) {
+        clearTimeout(nextTimer);
+        nextTimer = setTimeout(launch, ms);
+      }
+      function launch() {
+        if (done || started >= plan.tries) return;
+        if (token !== appState.idToken) return giveUp(false); // ออกจากระบบ/ล็อกอินใหม่ระหว่างรอ
+        started += 1;
+        var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        if (ctrl) ctrls.push(ctrl);
+        fetch(CONFIG.API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: body,
+          signal: ctrl ? ctrl.signal : undefined
+        })
+          .then(function (res) {
+            return res.json();
+          })
+          .then(
+            function (res) {
+              if (done) return;
+              cleanup();
+              resolve({ res: res, attempts: started });
+            },
+            function () {
+              if (done) return;
+              failed += 1;
+              if (failed >= plan.tries) giveUp(false);
+              else if (started < plan.tries) schedule(FAIL_DELAY_MS);
+            }
+          );
+        if (started < plan.tries) schedule(plan.every);
+      }
+      launch();
+    });
+  }
+
   function api(action, params) {
     if (CONFIG.MODE !== 'live' || !CONFIG.API_URL) {
       return global.OT_MOCK.call(action, params);
@@ -121,32 +194,21 @@
 
     var sentToken = appState.idToken;
     var isWrite = !!WRITE_ACTIONS[action];
-    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    var timedOut = false;
-    var timer = null;
-    // Apps Script ค้างเป็นช่วง ๆ ได้ (พบ 2026-12-01) → เลิกรอเมื่อครบเวลา (ฝั่งเซิร์ฟเวอร์อาจยังทำงานต่อ)
-    var timeout = new Promise(function (resolve, reject) {
-      timer = setTimeout(function () {
-        timedOut = true;
-        if (ctrl) ctrl.abort();
-        reject(new Error('timeout'));
-      }, API_TIMEOUT_MS);
-    });
-    var request = fetch(CONFIG.API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: action,
-        idToken: sentToken,
-        params: params || {}
-      }),
-      signal: ctrl ? ctrl.signal : undefined
-    }).then(function (res) {
-      return res.json();
-    });
 
-    return Promise.race([request, timeout])
-      .catch(function () {
+    return callHedged(action, params, sentToken, isWrite ? WRITE_PLAN : READ_PLAN)
+      .then(function (out) {
+        var e = out.res && out.res.ok === false && out.res.error;
+        if (isWrite && out.attempts > 1 && e && e.code === 'CONFLICT') {
+          // ส่งมากกว่า 1 ครั้งแล้วได้ CONFLICT: ครั้งแรกอาจบันทึกไปแล้วแต่คำตอบหาย
+          return {
+            ok: false,
+            error: { code: 'UNSURE', message: 'อาจบันทึกไปแล้วตั้งแต่ครั้งแรก หรือรายการถูกเปลี่ยน กรุณาเปิดรายการตรวจก่อนกดซ้ำ' }
+          };
+        }
+        return out.res;
+      })
+      .catch(function (err) {
+        var timedOut = !!(err && err.timedOut);
         if (isWrite) {
           // คำสั่งบันทึก: ไม่มีคำตอบ ≠ ไม่ได้บันทึก ห้ามบอกให้กดซ้ำทันที
           return {
@@ -165,7 +227,6 @@
         };
       })
       .then(function (res) {
-        clearTimeout(timer);
         // โทเคนหมดอายุ/ไม่ถูกต้อง → กลับหน้าล็อกอิน (Google จะออกโทเคนใหม่ให้อัตโนมัติถ้ายังล็อกอินอยู่)
         // คำตอบที่มาช้าของโทเคนเก่าต้องไม่เตะเซสชันใหม่ออก
         if (res && res.ok === false && res.error && res.error.code === 'AUTH' && sentToken === appState.idToken) {
